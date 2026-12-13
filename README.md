@@ -2,18 +2,13 @@
 
 [![tests](https://github.com/thirdbrew/layer-pick-slotting/actions/workflows/tests.yml/badge.svg)](https://github.com/thirdbrew/layer-pick-slotting/actions/workflows/tests.yml)
 
-Decision support for **layer picking** in a distribution centre: which pallet should occupy
-which pick face, right now, and what should move next.
+Decision support for **layer picking** in a distribution centre: which pallet should be on which pick face right now and what should be moved next.
 
-A rules engine that emits advisory `ADD` / `REMOVE` / `WAIT` recommendations against a live
-floor state, a discrete-event simulator that replays a full pick day against those rules,
-and the slotting and wave-planning machinery underneath both.
+A rules engine that provides advisory `ADD` / `REMOVE` / `WAIT` recommendations on a live floor state, a discrete-event simulator that allows a full pick day to be replayed against those rules and the slotting and wave-planning machinery below them.
 
 **84 modules · ~30k lines · 295 tests · runs end to end on generated data, no external services.**
 
-On a seeded synthetic site (seed 7) the default policy takes dead slots from 77% to 12%
-and the waved layer-pick rate from 26.3% to 40.0%. The opt-in resupply-rack policy
-reaches 10% and 48.3%.
+The default policy takes dead slots from 77% to 12% and the waved layer-pick rate from 26.3% to 40.0% on a seeded synthetic site (seed 7). The opt-in resupply-rack policy reaches 10% and 48.3%.
 
 > **Synthetic data only.** This engine was developed against a proprietary order feed that
 > cannot be published. That feed is not in this repository in any form, at any point in its
@@ -25,14 +20,9 @@ reaches 10% and 48.3%.
 
 ## The problem
 
-In a layer-pick operation a picker takes whole **layers** off a pallet rather than
-individual cases. It is far faster than case picking, but only for SKUs that are actually
-*on a pick face* when their order waves. A SKU without a face gets hand-picked instead, at
-a fraction of the rate.
+In a layer-pick operation, a picker picks whole **layers** off of a pallet, as opposed to individual cases. This is far faster than case picking, but only for SKUs that are actually *on a pick face* when their order is waved. Any SKUs that are not currently on a pick face are picked by hand, at a much lower rate.
 
-Faces are scarce. A layout might have 100 source faces against several hundred active SKUs,
-so the floor is a continuous eviction problem: every face given to one SKU is denied to
-another, and the demand that decides who deserves it arrives in waves through the day.
+Faces are scarce. A layout might have 100 source faces against several hundred active SKUs, so the floor is a continuous eviction problem: every face given to one SKU is denied to another, and the demand that decides who deserves it arrives in waves through the day.
 
 Both naive policies fail:
 
@@ -41,8 +31,7 @@ Both naive policies fail:
 - **Always evict for the next wave**: pallets churn constantly and the movement cost
   exceeds the picking saved.
 
-This engine is the middle: independently testable rules that each answer one narrow
-question about one pallet, combined into a recommendation the floor can act on or ignore.
+The middle ground is this engine, which is a collection of independently testable rules each answering one narrow question about one pallet, and then combining the answers into a recommendation that the floor can act on or ignore.
 
 ---
 
@@ -70,18 +59,13 @@ Then run the engine (`pytest` runs the suite; both work from a bare checkout):
 slotting run --data-dir data/synthetic --as-of 2026-03-02T06:00:00
 ```
 
-That prints floor metrics, the wave ratio, and the ranked recommendations. To replay a full
-day hour by hour under the **default** policy:
+That prints floor metrics, the wave ratio, and the ranked recommendations. To replay a full day hour by hour under the **default** policy:
 
 ```bash
 slotting simulate --data-dir data/synthetic --from 2026-03-02T06:00:00 --to 2026-03-03T06:00:00 --output timeline.csv
 ```
 
-On the seed-7 site the opening floor carries a **77% dead-slot rate** (faces held by SKUs
-with no live demand), and left alone it would layer-pick **26.3%** of the day's waved
-demand. Following the default policy's recommendations takes dead slots to **12%** and the
-waved layer-pick rate to **40.0%**; the opt-in `resupply-rack` policy below reaches **10%**
-and **48.3%**. The timeline CSV shows every hour.
+The opening floor for the seed-7 site has a **77% dead-slot rate** (faces occupied by SKUs with no live demand). Left to its own devices it would layer-pick **26.3%** of the day's waved demand. Following the default policy's recommendations reduces dead slots to **12%** and increases the waved layer-pick rate to **40.0%**. The opt-in `resupply-rack` policy below further reduces dead slots to **10%** and increases the waved layer-pick rate to **48.3%**. The timeline CSV has the hourly breakdown of these numbers for the day.
 
 How the two rates are aggregated over the 25 hourly steps:
 
@@ -93,10 +77,7 @@ How the two rates are aggregated over the 25 hourly steps:
 - **Dead-slot rate** is a property of the floor, not of the demand, so it is the plain mean
   of the 25 hourly floor snapshots.
 
-**Those two numbers come from different rules, and only one of them is what the operation
-is paid on.** Freeing a face is not the same as picking a layer off it. The rule that fills
-a freed face, `RACK_PROMOTE`, is disabled in `default` and gated a second time behind
-`include_rack_aisle`, so the default policy can evict and not much else. Open both:
+**Note that the two figures are generated by different rules, and only one of them is what the operation is paid on.** Freeing up a face does not mean that the face will then be filled with something that can be picked. The rule that fills the face (`RACK_PROMOTE`) is disabled in the `default` policy, and is further gated by `include_rack_aisle`. Thus, the default policy can mostly only evict from faces. Open both:
 
 ```bash
 slotting simulate --data-dir data/synthetic --policy resupply-rack \
@@ -111,31 +92,22 @@ slotting simulate --data-dir data/synthetic --policy resupply-rack \
 \* 24-hour-horizon layer demand moved from hand pick to layer pick, summed over the 25
 hourly steps (the `layers_shifted_to_layer_pick` column of the timeline CSV).
 
-Eviction earns nearly all of the dead-slot number and none of the throughput number. That
-split is the actual thesis: the floor is nearly always worse than it looks, and freeing a
-face only pays once something worth picking goes into it. Reporting the dead-slot swing
-alone would have hidden a version of this engine that could not pick any faster than the
-floor it replaced. That is exactly what an earlier revision shipped.
+Nearly all of the dead-slot number is earned by evicting from a face, but none of the throughput number is. This is the thesis: the floor is almost always worse than it looks and freeing up a face only pays once something worth picking is put into the face. Reporting the dead-slot number alone would have hidden the fact that an earlier version of this engine was not able to pick any faster than the floor it replaced. That is exactly what an earlier revision shipped.
 
 ---
 
 ## How the rules engine is built
 
-Each rule is a **pure function** over a `WorldState` snapshot returning zero or more
-`Recommendation`s. No rule mutates state, no rule calls another, and every one is
-individually disableable:
+All rules are **pure functions** on a `WorldState` snapshot, returning zero or more `Recommendation`s. No rule can modify the `WorldState`, and no rule can call another rule. All rules can be disabled individually:
 
 ```bash
 slotting simulate --data-dir data/synthetic --policy resupply-rack \
   --from 2026-03-02T06:00:00 --to 2026-03-03T06:00:00 --without-rules RACK_PROMOTE
 ```
 
-That structure exists for one reason: it makes *attribution* possible. Re-run with one rule
-removed and read what that rule was worth, instead of arguing about it. `--without-rules`
-subtracts from whatever policy is in force and never adds a rule that policy had switched
-off, so the delta measures the one change you asked for.
+That structure exists for one reason: it makes *attribution* possible. Re-run with one rule removed and read what that rule was worth, instead of arguing about it. `--without-rules` subtracts from whatever policy is in force and never adds a rule that policy had switched off, so the delta measures the one change you asked for.
 
-Dropped from `resupply-rack` one at a time, over the seed-7 day (same aggregation as above):
+One rule at a time dropped from `resupply-rack` over the seed-7 day (same aggregation as above):
 
 | Rule dropped | Dead-slot improvement | Waved layer-pick | Layers shifted |
 |---|---|---|---|
@@ -144,13 +116,9 @@ Dropped from `resupply-rack` one at a time, over the seed-7 day (same aggregatio
 | `RACK_PROMOTE` | 65.3pp | **40.0% (+13.7pp)** | **367** |
 | `CROSS_AREA_HOLD` | 67.3pp | 48.3% (+22.1pp) | 412 |
 
-The two load-bearing rules are orthogonal and neither substitutes for the other:
-`ZERO_DEMAND` is essentially the whole dead-slot result and contributes nothing to
-throughput, `RACK_PROMOTE` the reverse. `CROSS_AREA_HOLD` is a guard: it changes which
-pallets are legal to touch, not how many get touched on this site.
+The two rules that are load-bearing are orthogonal to each other and neither can replace the other. `ZERO_DEMAND` is essentially the whole dead-slot result and does not contribute to throughput, while `RACK_PROMOTE` is the opposite. `CROSS_AREA_HOLD` is a guard rule that changes which pallets can legally be touched (as opposed to how many pallets are touched on this site).
 
-`RuleConfig` carries ~30 policy fields. `--policy` selects a named combination;
-`slotting simulate --help` lists them.
+`RuleConfig` contains ~30 policy fields. `--policy` selects a named combination. `slotting simulate --help` lists available policies.
 
 Representative rules:
 
@@ -163,99 +131,72 @@ Representative rules:
 | `RACK_PROMOTE` | Backing stock exists for a waved SKU with no face. Promote it, and evict what? | **off**, use `--policy resupply-rack` |
 | `LOW_LAYERS` | A face is nearly empty. Resupply it, or give the slot away? | **off**, use `--policy with-low-layers` |
 
-The three rules `default` switches off (`LOW_LAYERS`, `BACKUP_PROMOTE`, `RACK_PROMOTE`)
-each move pallets on a judgement the general engine should not make unasked. They are
-opt-in, not unfinished.
+The three rules `default` switches off (`LOW_LAYERS`, `BACKUP_PROMOTE`, `RACK_PROMOTE`) each move pallets on a judgement the general engine should not make unasked. They are opt-in, not unfinished.
 
-The engine is **advisory by construction**. It returns recommendations; it does not move
-pallets, and there is no code path that talks to a WMS.
+The engine is **advisory by construction**. Recommendations are returned, pallets are not moved. No code path talks to a WMS.
 
 ---
 
 ## The simulator
 
-[`src/layout_advisor/simulate/replay.py`](src/layout_advisor/simulate/replay.py) replays a
-pick day on a discrete clock: demand waves in, pickers draw layers off faces, faces deplete,
-rules fire between ticks, pallets move. It reports layer-pick percentage, hand-pick fallback,
-waits, shortages, and dead-slot rate per hour.
-[`scripts/generate_daily_wave_plans.py`](scripts/generate_daily_wave_plans.py) drives it to
-produce a setup slotting plan and per-wave operator actions for a ship day:
+[`src/layout_advisor/simulate/replay.py`](src/layout_advisor/simulate/replay.py) replays a pick day on a discrete clock. Demand waves in, pickers draw layers off faces, faces deplete, rules fire between ticks, pallets move. It reports layer-pick percentage, hand-pick fallback, waits, shortages, dead-slot rate per hour. [`scripts/generate_daily_wave_plans.py`](scripts/generate_daily_wave_plans.py) drives this to produce a setup slotting plan and per-wave operator actions for a ship day:
 
 ```bash
 python scripts/generate_daily_wave_plans.py --date 2026-03-03 --output-dir /tmp/plans
 ```
 
-The design lesson worth stealing is a bug the project shipped and then found: for a long
-period the simulated floor **never depleted**, because the fulfilment path did not decrement
-what it picked. Every metric still looked plausible. The floor simply stayed full, so
-layer-pick rates were measured against a room that could not run out. Figures produced
-before the fix are not comparable to any after it.
+The design lesson worth stealing is a bug the project shipped and then found. For a long period the simulated floor **never depleted**, because the fulfilment path did not decrement what it picked. Every metric still looked plausible. The floor simply stayed full. So, layer-pick rates were measured against a room that could not run out. Figures produced before the fix are not comparable to any after it.
 
-The guard is now structural: `tests/test_inventory.py` asserts that the layers a pick step
-reports equal the layers removed from the face pallets, so a floor that does not deplete
-fails the suite rather than quietly reporting good numbers.
+The guard is now structural. `tests/test_inventory.py` asserts that the layers a pick step reports equal the layers removed from the face pallets. So, a floor that does not deplete fails the suite rather than quietly reporting good numbers.
 
 ---
 
 ## The synthetic generator
 
-[`tools/generate_synthetic_site.py`](tools/generate_synthetic_site.py) reproduces the
-*structural* features the rules respond to, and nothing else:
+[`tools/generate_synthetic_site.py`](tools/generate_synthetic_site.py) reproduces the *structural* features the rules respond to. Nothing else:
 
-- **ABC velocity skew** (Zipf): under uniform demand every face is worth the same and
+- **ABC velocity skew** (Zipf). Under uniform demand every face is worth the same and
   slotting is not a decision at all.
-- **Wave structure with a mid-shift peak**: the binding constraint is concurrent
+- **Wave structure with a mid-shift peak**. The binding constraint is concurrent
   throughput at the peak, not daily volume.
-- **A visible/waved horizon split**: several rules exist only to tell "needed now" from
+- **A visible/waved horizon split**. Several rules exist only to tell "needed now" from
   "will be needed".
-- **Lumpy line sizes** (geometric): the minimum-layers gate only matters when small lines
+- **Lumpy line sizes** (geometric). The minimum-layers gate only matters when small lines
   exist.
-- **A deliberately imperfect opening floor**: slow movers are seeded onto source faces so
-  the reclaim rules have something to do. A perfectly slotted start would make the engine
-  look inert.
-- **Backing stock behind unfaced demand**: 40% of the resupply rack is reserved for SKUs that have demand but hold no source face. Drawing the whole rack from the same popularity curve that filled the faces backs SKUs that are already faced, and then the promote rules have nothing to promote: the dead-slot rate improves while the layer-pick rate does not move at all. That was the state this repository's first synthetic site was in.
-- **Stock depth scaled to demand**: pallets are allocated against horizon demand rather than drawn from the popularity curve a second time, to a stated coverage target (`--seed 7` reaches **78.1%** of horizon layer demand; the generator prints it). Drawing them gave the head SKU one partially depleted pallet whether it wanted 1 layer that day or 151, so most demand was unservable for a reason no slotting decision could fix. A share is left uncovered on purpose, or `WAIT_SUPPLY_SHORTAGE` never fires, and the generator targets 30% of demanded SKUs starting the shift faced by nothing, or `RACK_PROMOTE` has nothing to promote.
+- **A deliberately imperfect opening floor**. Slow movers are seeded onto source faces so
+  the reclaim rules have something to do. A perfectly slotted start would make the engine look inert.
+- **Backing stock behind unfaced demand**. 40% of the resupply rack is reserved for SKUs that have demand but hold no source face. Drawing the whole rack from the same popularity curve that filled the faces backs SKUs that are already faced. Then, the promote rules have nothing to promote. The dead-slot rate improves, but layer-pick rate does not move at all. This was the state of the first synthetic site in this repository.
+- **Stock depth scaled to demand**. Pallets are allocated against horizon demand rather than drawn from the popularity curve a second time. To a stated coverage target (`--seed 7` reaches **78.1%** of horizon layer demand. The generator prints it.) Drawing them gave the head SKU one partially depleted pallet whether it wanted 1 layer that day or 151. So, most demand was unservable for a reason no slotting decision could fix. A share is left uncovered on purpose. Otherwise, `WAIT_SUPPLY_SHORTAGE` never fires. And, the generator targets 30% of demanded SKUs starting the shift faced by nothing. Otherwise, `RACK_PROMOTE` has nothing to promote.
 
-Seeded throughout: the same `--seed` gives byte-identical output anywhere, which is what
-makes every figure above checkable rather than a claim. CI fails if `--seed 7` stops
-reproducing the committed site, so a stale figure cannot sit here quietly.
+Seeded throughout: the same `--seed` gives byte-identical output anywhere. This is what makes every figure above checkable rather than a claim. CI fails if `--seed 7` stops reproducing the committed site. So, a stale figure cannot sit here quietly.
 
 ---
 
 ## Configuration and hard-coded values
 
-Operational rates live in
-[`src/layout_advisor/pick_throughput.py`](src/layout_advisor/pick_throughput.py) and are
-**illustrative placeholders, not measurements**. Every one reads an environment override,
-and anything derived is recomputed rather than hand-scaled:
+Operational rates live in [`src/layout_advisor/pick_throughput.py`](src/layout_advisor/pick_throughput.py). These are **illustrative placeholders, not measurements**. Every rate reads an environment override. Anything derived is recomputed rather than hand-scaled:
 
 ```bash
 LP_PICK_CASES_PER_HOUR=1500 slotting simulate --data-dir data/synthetic \
   --from 2026-03-02T06:00:00 --to 2026-03-03T06:00:00
 ```
 
-[`src/layout_advisor/simulate/reference_config.py`](src/layout_advisor/simulate/reference_config.py)
-supplies one internally consistent arrangement of the ~90 simulator switches
-(`--profile reference` on the CLI), as a starting point to vary, not a tuned or optimal
-configuration. The switch *names* and their interactions are the reusable part.
+[`src/layout_advisor/simulate/reference_config.py`](src/layout_advisor/simulate/reference_config.py) provides one internally consistent arrangement of the ~90 simulator switches (`--profile reference` on the CLI). This is a starting point to vary. Not a tuned or optimal configuration. The switch *names* and their interactions are the reusable part.
 
 ---
 
 ## What is deliberately not here
 
-The general mechanism is published; anything tied to the data it was developed against is
-not, and was removed rather than rewritten with invented numbers:
+The general mechanism is published. Anything tied to the data it was developed against is not. This was removed rather than rewritten with invented numbers:
 
 - the order feed, SKU master, and site profiles
-- WMS export queries, which were written against a specific production schema
+- WMS export queries. These were written against a specific production schema
 - labour, capacity and ROI models, and their commercial figures
 - pick rates and cost bases from any real operation
 - performance figures measured on real data, and the experiment results quoted against them
 - real ship dates
 
-What remains is the mechanism: the rules, the simulators, the slotting and wave-planning
-logic, and a generator that gives them something to run on. Dates in the code are
-synthetic, and the operating parameters are defaults to vary rather than measurements.
+What remains is the mechanism. Rules, simulators, slotting and wave-planning logic, and a generator that gives them something to run on. Dates in the code are synthetic. Operating parameters are defaults to vary. Not measurements.
 
 ## License
 
