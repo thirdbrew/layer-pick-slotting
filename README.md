@@ -11,6 +11,10 @@ and the slotting and wave-planning machinery underneath both.
 
 **84 modules · ~30k lines · 295 tests · runs end to end on generated data, no external services.**
 
+On a seeded synthetic site (seed 7) the default policy takes dead slots from 77% to 12%
+and the waved layer-pick rate from 26.3% to 40.0%. The opt-in resupply-rack policy
+reaches 10% and 48.3%.
+
 > **Synthetic data only.** This engine was developed against a proprietary order feed that
 > cannot be published. That feed is not in this repository in any form, at any point in its
 > history. Everything here runs on
