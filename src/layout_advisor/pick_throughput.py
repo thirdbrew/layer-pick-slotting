@@ -17,7 +17,7 @@ OVERRIDING THEM
 Every constant reads an environment variable first, so a study can be re-run at
 a different rate without editing source:
 
-    LP_PICK_CASES_PER_HOUR=1500 python -m slotting.cli simulate ...
+    LP_PICK_CASES_PER_HOUR=1800 python -m slotting.cli simulate ...
 
 Anything derived (`PICK_LAYERS_PER_HOUR`) is recomputed from the overridden
 inputs at import, never hand-scaled -- scale one and they silently disagree.
@@ -54,13 +54,13 @@ def _env_int(name: str, default: int) -> int:
 # --------------------------------------------------------------------------
 # Mechanised (clamp) layer picking, cases per hour. PLACEHOLDER.
 # A clamp lifts whole layers, so its case rate is a large multiple of a hand
-# rate; 2,000 is a round stand-in for "roughly an order of magnitude faster".
+# rate; 1,500 is a round stand-in for "an order of magnitude faster".
 # --------------------------------------------------------------------------
-PICK_CASES_PER_HOUR = _env_float("LP_PICK_CASES_PER_HOUR", 2000.0)
+PICK_CASES_PER_HOUR = _env_float("LP_PICK_CASES_PER_HOUR", 1500.0)
 
 # Conventional hand case-picking, cases per hour. PLACEHOLDER.
 # The baseline the mechanised rate is compared against.
-HAND_PICK_CASES_PER_HOUR = _env_float("LP_HAND_PICK_CASES_PER_HOUR", 120.0)
+HAND_PICK_CASES_PER_HOUR = _env_float("LP_HAND_PICK_CASES_PER_HOUR", 150.0)
 
 # Cases per layer, used only when a SKU master is not supplied. PLACEHOLDER.
 # Real books vary widely by product; sizing from this default rather than from

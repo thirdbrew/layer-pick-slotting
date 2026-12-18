@@ -185,7 +185,7 @@ class ReplayConfig:
     donor_pad_turnover_lead_hours: int = 1  # stage queued SKUs waved or sending within N hours
     rolling_preopen_lead_hours: int = 3  # planning: hours before send for afternoon waves
     rolling_preopen_afternoon_hour: int = 12  # afternoon bias + planning roll cutoff
-    rolling_preopen_hourly_layer_threshold: int = 176  # min waved layers to run peak pad turnover (~88% of 200 lyr/hr)
+    rolling_preopen_hourly_layer_threshold: int = 132  # min waved layers to run peak pad turnover (~88% of 150 lyr/hr)
     pick_cases_per_hour: float = PICK_CASES_PER_HOUR  # serial clamp-picker cases/hour
     planning_cases_per_layer: float = PLANNING_CASES_PER_LAYER_DEFAULT
     pick_layers_per_hour: float = PICK_LAYERS_PER_HOUR  # cases/hr ÷ planning cpl
